@@ -383,32 +383,7 @@ final class MenuBarViewModel: ObservableObject {
 
             do {
                 let result = try await brewService.upgradePackage(package)
-
-                // Remove from outdated list
-                outdatedPackages.removeAll { $0.name == package.name }
-                skippedPackages.remove(package.name)
-
-                // Merge into last update result
-                if let existing = lastUpdateResult {
-                    lastUpdateResult = UpdateResult(
-                        packages: existing.packages + result.packages,
-                        timestamp: Date()
-                    )
-                } else {
-                    lastUpdateResult = result
-                }
-                addToHistory(result)
-
-                // Run cleanup if auto cleanup is enabled
-                if autoCleanupEnabled {
-                    lastCleanupResult = try? await runAutoCleanup()
-                }
-
-                statusMessage = nil
-                updateIconState()
-
-                let message = "\(package.name) upgraded"
-                notificationManager.showCompletionNotification(success: true, message: message)
+                await finishPackageUpgrade(package, result: result)
             } catch {
                 let errorOutput = extractErrorOutput(from: error)
                 let classified = BrewError.classify(output: errorOutput)
@@ -416,29 +391,7 @@ final class MenuBarViewModel: ObservableObject {
                     do {
                         statusMessage = "Retrying \(package.name) with admin privileges..."
                         let result = try await brewService.upgradePackageWithAdmin(package)
-
-                        outdatedPackages.removeAll { $0.name == package.name }
-                        skippedPackages.remove(package.name)
-
-                        if let existing = lastUpdateResult {
-                            lastUpdateResult = UpdateResult(
-                                packages: existing.packages + result.packages,
-                                timestamp: Date()
-                            )
-                        } else {
-                            lastUpdateResult = result
-                        }
-                        addToHistory(result)
-
-                        if autoCleanupEnabled {
-                            lastCleanupResult = try? await runAutoCleanup()
-                        }
-
-                        statusMessage = nil
-                        updateIconState()
-
-                        let message = "\(package.name) upgraded"
-                        notificationManager.showCompletionNotification(success: true, message: message)
+                        await finishPackageUpgrade(package, result: result)
                     } catch {
                         statusMessage = nil
                         updateIconState()
@@ -454,6 +407,44 @@ final class MenuBarViewModel: ObservableObject {
             packageBeingUpgraded = nil
             isRunning = false
         }
+    }
+
+    /// What one package's finished run leaves: upgraded, or, for a cask
+    /// Homebrew left for its own installer, still in the list with the reason
+    /// rather than a claim that it was upgraded.
+    private func finishPackageUpgrade(_ package: OutdatedPackage, result: UpdateResult) async {
+        if result.packages.isEmpty, let note = Self.manualInstallerNote(result.manualInstallerCasks) {
+            statusMessage = nil
+            updateIconState()
+            notificationManager.showCompletionNotification(success: true, title: "TopOff", body: note)
+            return
+        }
+
+        // Remove from outdated list
+        outdatedPackages.removeAll { $0.name == package.name }
+        skippedPackages.remove(package.name)
+
+        // Merge into last update result
+        if let existing = lastUpdateResult {
+            lastUpdateResult = UpdateResult(
+                packages: existing.packages + result.packages,
+                timestamp: Date()
+            )
+        } else {
+            lastUpdateResult = result
+        }
+        addToHistory(result)
+
+        // Run cleanup if auto cleanup is enabled
+        if autoCleanupEnabled {
+            lastCleanupResult = try? await runAutoCleanup()
+        }
+
+        statusMessage = nil
+        updateIconState()
+
+        let message = "\(package.name) upgraded"
+        notificationManager.showCompletionNotification(success: true, message: message)
     }
 
     func skipPackage(_ package: OutdatedPackage) {
@@ -690,11 +681,15 @@ final class MenuBarViewModel: ObservableObject {
         let repairPackages = packages.filter(\.hasInterruptedCaskUpgrade)
         var completedPackages: [UpgradedPackage] = []
         var capturedNames = Set<String>()
+        var manualInstallerCasks: [String] = []
 
         func append(_ result: UpdateResult) {
             for package in result.packages where !capturedNames.contains(package.name) {
                 capturedNames.insert(package.name)
                 completedPackages.append(package)
+            }
+            for cask in result.manualInstallerCasks where !manualInstallerCasks.contains(cask) {
+                manualInstallerCasks.append(cask)
             }
         }
 
@@ -731,7 +726,11 @@ final class MenuBarViewModel: ObservableObject {
             append(result)
         }
 
-        return UpdateResult(packages: completedPackages, timestamp: Date())
+        return UpdateResult(
+            packages: completedPackages,
+            timestamp: Date(),
+            manualInstallerCasks: manualInstallerCasks
+        )
     }
 
     private func handleProgressLine(_ line: String) {
@@ -808,18 +807,40 @@ final class MenuBarViewModel: ObservableObject {
     }
 
     private func completionMessage(for result: UpdateResult, remainingCount: Int) -> String {
+        Self.completionMessage(for: result, remainingCount: remainingCount)
+    }
+
+    nonisolated static func completionMessage(for result: UpdateResult, remainingCount: Int) -> String {
+        var message: String
         if result.isEmpty {
             if remainingCount > 0 {
-                return "No packages completed. \(remainingCount) item\(remainingCount == 1 ? "" : "s") still need updates."
+                message = "No packages completed. \(remainingCount) item\(remainingCount == 1 ? "" : "s") still need updates."
+            } else {
+                message = "Everything is up to date!"
             }
-            return "Everything is up to date!"
+        } else {
+            message = "\(result.count) package\(result.count == 1 ? "" : "s") upgraded"
+            if remainingCount > 0 {
+                message += ". \(remainingCount) item\(remainingCount == 1 ? "" : "s") still need updates."
+            }
         }
-
-        var message = "\(result.count) package\(result.count == 1 ? "" : "s") upgraded"
-        if remainingCount > 0 {
-            message += ". \(remainingCount) item\(remainingCount == 1 ? "" : "s") still need updates."
+        if let note = manualInstallerNote(result.manualInstallerCasks) {
+            message += (message.hasSuffix(".") || message.hasSuffix("!") ? " " : ". ") + note
         }
         return message
+    }
+
+    /// What to say of casks Homebrew left for their own installer (see
+    /// `BrewService.manualInstallerCasks`): the reason, rather than a failed
+    /// update, and the two ways on.
+    nonisolated static func manualInstallerNote(_ casks: [String]) -> String? {
+        guard let first = casks.first else { return nil }
+        if casks.count == 1 {
+            return "\(first) needs its installer run by hand, which Homebrew never does. "
+                + "Skip it, or run brew reinstall --cask \(first) in Terminal and open the installer it names."
+        }
+        return "\(casks.joined(separator: ", ")) need their installers run by hand, which Homebrew never does. "
+            + "Skip them, or run brew reinstall --cask NAME in Terminal for each and open the installer it names."
     }
 
     func startPeriodicChecks() {

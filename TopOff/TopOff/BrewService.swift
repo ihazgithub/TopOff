@@ -93,6 +93,14 @@ struct UpgradedPackage: Identifiable, Codable {
 struct UpdateResult: Codable {
     let packages: [UpgradedPackage]
     let timestamp: Date
+    /// Casks Homebrew left alone because their installer needs a person
+    /// (see `BrewService.manualInstallerCasks`). Said once the run ends, and
+    /// not kept in the history, which records what was upgraded.
+    var manualInstallerCasks: [String] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case packages, timestamp
+    }
 
     var isEmpty: Bool { packages.isEmpty }
     var count: Int { packages.count }
@@ -110,14 +118,15 @@ struct UpdateResult: Codable {
             ))
         }
 
-        return UpdateResult(packages: packages, timestamp: timestamp)
+        return UpdateResult(packages: packages, timestamp: timestamp, manualInstallerCasks: manualInstallerCasks)
     }
 
     func excludingPackagesStillOutdated(_ outdatedPackages: [OutdatedPackage]) -> UpdateResult {
         let outdatedNames = Set(outdatedPackages.map(\.name))
         return UpdateResult(
             packages: packages.filter { !outdatedNames.contains($0.name) },
-            timestamp: timestamp
+            timestamp: timestamp,
+            manualInstallerCasks: manualInstallerCasks
         )
     }
 
@@ -358,10 +367,14 @@ final class BrewService: @unchecked Sendable {
         var upgradeOutputs: [String] = []
         for upgradeArgs in Self.upgradeArgumentBatches(greedy: greedy, packageNames: names) {
             let output: String
-            if let onProgress {
-                output = try await runCommandStreaming(brewPath, arguments: upgradeArgs, onLine: onProgress)
-            } else {
-                output = try await runCommand(brewPath, arguments: upgradeArgs)
+            do {
+                if let onProgress {
+                    output = try await runCommandStreaming(brewPath, arguments: upgradeArgs, onLine: onProgress)
+                } else {
+                    output = try await runCommand(brewPath, arguments: upgradeArgs)
+                }
+            } catch let BrewError.commandFailed(failed) where Self.failedOnlyForManualInstallers(failed) {
+                output = failed
             }
             upgradeOutputs.append(output)
         }
@@ -376,8 +389,65 @@ final class BrewService: @unchecked Sendable {
                 useAdmin: false,
                 onProgress: onProgress
             ),
-            timestamp: Date()
+            timestamp: Date(),
+            manualInstallerCasks: Self.manualInstallerCasks(from: combined)
         )
+    }
+
+    /// Homebrew never runs a cask's installer that needs a person (a cask
+    /// with `installer manual:`, such as adobe-connect). `brew upgrade`
+    /// upgrades everything else, then prints
+    ///   Error: Not upgrading 1 `installer manual` cask.
+    ///   adobe-connect
+    /// and exits 1. Returns the casks it named, in order, once each.
+    nonisolated static func manualInstallerCasks(from output: String) -> [String] {
+        let lines = output.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        var names: [String] = []
+        var seen = Set<String>()
+        for (index, line) in lines.enumerated() {
+            guard let count = manualInstallerRefusalCount(in: line) else { continue }
+            var taken = 0
+            for candidate in lines[(index + 1)...] where !candidate.isEmpty {
+                guard taken < count, isCaskToken(candidate) else { break }
+                taken += 1
+                if seen.insert(candidate).inserted {
+                    names.append(candidate)
+                }
+            }
+        }
+        return names
+    }
+
+    /// True when a failed `brew upgrade` failed for nothing but that refusal:
+    /// it names casks whose installer needs a person, and no other line is an
+    /// error. Everything else in the run was upgraded.
+    nonisolated static func failedOnlyForManualInstallers(_ output: String) -> Bool {
+        guard !manualInstallerCasks(from: output).isEmpty else { return false }
+        return !output.components(separatedBy: .newlines).contains { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return trimmed.hasPrefix("Error:") && manualInstallerRefusalCount(in: trimmed) == nil
+        }
+    }
+
+    /// How many casks an `Error: Not upgrading N \`installer manual\` cask(s).`
+    /// line counts, or nil for any other line.
+    nonisolated private static func manualInstallerRefusalCount(in line: String) -> Int? {
+        guard line.hasPrefix("Error:"),
+              line.contains("`installer manual` cask"),
+              let start = line.range(of: "Not upgrading ") else {
+            return nil
+        }
+        return Int(line[start.upperBound...].prefix { $0.isNumber })
+    }
+
+    /// A cask's token as Homebrew prints it alone on a line: no spaces, and
+    /// only the characters tokens use (adobe-connect, zulu@17, a tap's
+    /// user/tap/name).
+    nonisolated private static func isCaskToken(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy { character in
+            character.isASCII && (character.isLetter || character.isNumber || "@._+-/".contains(character))
+        }
     }
 
     /// Homebrew refuses to `brew upgrade` some casks in place — typically
@@ -680,7 +750,12 @@ final class BrewService: @unchecked Sendable {
         // Update is an explicit user intent to upgrade *this* thing, so
         // honor that even when TopOff's global Greedy mode is off. For
         // formulae and non-auto_updates casks `--greedy` is a no-op.
-        let upgradeOutput = try await runCommand(brewPath, arguments: ["upgrade", "--greedy", package.name])
+        let upgradeOutput: String
+        do {
+            upgradeOutput = try await runCommand(brewPath, arguments: ["upgrade", "--greedy", package.name])
+        } catch let BrewError.commandFailed(failed) where Self.failedOnlyForManualInstallers(failed) {
+            upgradeOutput = failed
+        }
         let upgraded = Self.fillingUnknownVersions(Self.parseUpgradeOutput(upgradeOutput), from: [package])
         return UpdateResult(
             packages: try await appendingReinstalledRefusedCasks(
@@ -690,7 +765,8 @@ final class BrewService: @unchecked Sendable {
                 useAdmin: false,
                 onProgress: nil
             ),
-            timestamp: Date()
+            timestamp: Date(),
+            manualInstallerCasks: Self.manualInstallerCasks(from: upgradeOutput)
         )
     }
 
@@ -1157,6 +1233,9 @@ final class BrewService: @unchecked Sendable {
                             onLine: watchedOnLine
                         )
                         outputs.append(output)
+                    } catch let BrewError.commandFailed(failed) where Self.failedOnlyForManualInstallers(failed) {
+                        // See `manualInstallerCasks`: the rest went through.
+                        outputs.append(failed)
                     } catch let BrewError.commandFailed(output) where !Self.isAuthFailure(output) {
                         failures.append(output)
                     }
@@ -1243,7 +1322,8 @@ final class BrewService: @unchecked Sendable {
                 useAdmin: true,
                 onProgress: onProgress
             ),
-            timestamp: Date()
+            timestamp: Date(),
+            manualInstallerCasks: Self.manualInstallerCasks(from: combined)
         )
     }
 
@@ -1267,7 +1347,8 @@ final class BrewService: @unchecked Sendable {
                 useAdmin: true,
                 onProgress: nil
             ),
-            timestamp: Date()
+            timestamp: Date(),
+            manualInstallerCasks: Self.manualInstallerCasks(from: upgradeOutput)
         )
     }
 

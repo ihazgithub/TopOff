@@ -685,6 +685,112 @@ final class BrewServiceTests: XCTestCase {
         XCTAssertEqual(AutoCleanupStyle.stored(in: defaults), .deepPruneAll)
         XCTAssertTrue(AutoCleanupStyle.stored(in: defaults).deepPruneAll)
     }
+
+    // MARK: - Casks whose installer needs a person (`installer manual`)
+
+    /// Homebrew's own words from a real run (2 Nov 2026), shortened: it left
+    /// adobe-connect out, upgraded the rest, then exited 1, and TopOff showed
+    /// "Homebrew couldn't complete the update" for the whole run.
+    private let manualInstallerRun = """
+    Error: Not upgrading 1 `installer manual` cask.
+    adobe-connect
+    ==> Fetching downloads for: macfuse and rectangle
+    ✔︎ Cask macfuse (5.5.0)
+    ✔︎ Cask rectangle (2.0.4)
+    ==> Upgrading macfuse
+      5.4.0 -> 5.5.0
+    ==> Removing files:
+    /Library/Logs/Microsoft/MSTeams
+    🍺  macfuse was successfully upgraded!
+    ==> Upgrading rectangle
+      2.0.1 -> 2.0.4
+    🍺  rectangle was successfully upgraded!
+    """
+
+    func testManualInstallerCasksAreReadFromHomebrewsRefusal() {
+        XCTAssertEqual(BrewService.manualInstallerCasks(from: manualInstallerRun), ["adobe-connect"])
+        XCTAssertTrue(BrewService.failedOnlyForManualInstallers(manualInstallerRun))
+        XCTAssertEqual(
+            BrewService.parseUpgradeOutput(manualInstallerRun).map(\.name),
+            ["macfuse", "rectangle"],
+            "the rest of the run still counts as upgraded"
+        )
+    }
+
+    func testManualInstallerCasksAreReadOnceEachAndStopAtTheNextLine() {
+        // A greedy run asks twice (regular, then --greedy), so the refusal
+        // comes twice; the names end at the first line that is not a token.
+        let output = """
+        Error: Not upgrading 2 `installer manual` casks.
+        adobe-connect
+        some-user/some-tap/other-installer
+        ==> Upgrading 1 outdated package:
+        rectangle 2.0.1 -> 2.0.4
+        Error: Not upgrading 2 `installer manual` casks.
+
+        adobe-connect
+        some-user/some-tap/other-installer
+        """
+
+        XCTAssertEqual(
+            BrewService.manualInstallerCasks(from: output),
+            ["adobe-connect", "some-user/some-tap/other-installer"]
+        )
+        XCTAssertEqual(
+            BrewService.manualInstallerCasks(from: "Error: Not upgrading 1 `installer manual` cask.\n==> Upgrading x"),
+            [],
+            "no name after the refusal: nothing to name"
+        )
+    }
+
+    func testAnyOtherErrorBesideTheRefusalIsStillAFailure() {
+        let withAnotherError = manualInstallerRun
+            + "\nError: Failure while executing; `/usr/bin/sudo -E -- /bin/rm` exited with 1."
+
+        XCTAssertEqual(BrewService.manualInstallerCasks(from: withAnotherError), ["adobe-connect"])
+        XCTAssertFalse(BrewService.failedOnlyForManualInstallers(withAnotherError))
+        XCTAssertFalse(BrewService.failedOnlyForManualInstallers("Error: Cask 'foo' is unavailable"))
+        XCTAssertFalse(BrewService.failedOnlyForManualInstallers(""))
+        XCTAssertTrue(BrewService.manualInstallerCasks(from: "==> Upgrading 1 outdated package:\nlame 3.100 -> 3.101").isEmpty)
+    }
+
+    func testManualInstallerCasksAreSaidButNeverKeptInTheHistory() throws {
+        let result = UpdateResult(
+            packages: [UpgradedPackage(name: "rectangle", oldVersion: "2.0.1", newVersion: "2.0.4")],
+            timestamp: Date(),
+            manualInstallerCasks: ["adobe-connect"]
+        )
+
+        XCTAssertEqual(result.supplemented(with: []).manualInstallerCasks, ["adobe-connect"])
+        XCTAssertEqual(result.excludingPackagesStillOutdated([]).manualInstallerCasks, ["adobe-connect"])
+
+        let stored = try JSONEncoder().encode(result)
+        XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains("adobe-connect"))
+        let restored = try JSONDecoder().decode(UpdateResult.self, from: stored)
+        XCTAssertEqual(restored.packages.map(\.name), ["rectangle"])
+        XCTAssertEqual(restored.manualInstallerCasks, [])
+    }
+
+    func testTheCompletionNamesWhatNeedsItsInstallerAndHow() {
+        let upgraded = [UpgradedPackage(name: "rectangle", oldVersion: "2.0.1", newVersion: "2.0.4")]
+        let message = MenuBarViewModel.completionMessage(
+            for: UpdateResult(packages: upgraded, timestamp: Date(), manualInstallerCasks: ["adobe-connect"]),
+            remainingCount: 1
+        )
+
+        XCTAssertTrue(
+            message.hasPrefix("1 package upgraded. 1 item still need updates. adobe-connect needs its installer run by hand"),
+            message
+        )
+        XCTAssertTrue(message.contains("run brew reinstall --cask adobe-connect in Terminal"), message)
+        XCTAssertEqual(
+            MenuBarViewModel.completionMessage(for: UpdateResult(packages: upgraded, timestamp: Date()), remainingCount: 0),
+            "1 package upgraded",
+            "no note without such a cask"
+        )
+        XCTAssertNil(MenuBarViewModel.manualInstallerNote([]))
+        XCTAssertTrue(MenuBarViewModel.manualInstallerNote(["a", "b"])?.hasPrefix("a, b need their installers") ?? false)
+    }
 }
 
 final class BrewLogTests: XCTestCase {
