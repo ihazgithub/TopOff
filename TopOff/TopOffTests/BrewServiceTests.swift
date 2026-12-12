@@ -686,3 +686,105 @@ final class BrewServiceTests: XCTestCase {
         XCTAssertTrue(AutoCleanupStyle.stored(in: defaults).deepPruneAll)
     }
 }
+
+final class BrewLogTests: XCTestCase {
+
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("topoff-runlog-\(UUID().uuidString)")
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    func testRunLogIsOffUntilTurnedOn() {
+        let suiteName = "topoff-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertFalse(BrewLog.isEnabled(in: defaults))
+
+        defaults.set(true, forKey: BrewLog.enabledUserDefaultsKey)
+        XCTAssertTrue(BrewLog.isEnabled(in: defaults))
+    }
+
+    @MainActor
+    func testViewModelSettingSavesTheRunLogChoice() {
+        let suiteName = "topoff-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let viewModel = MenuBarViewModel(skipInitialChecks: true, defaults: defaults)
+        XCTAssertFalse(viewModel.runLogEnabled)
+
+        viewModel.runLogEnabled = true
+        XCTAssertTrue(BrewLog.isEnabled(in: defaults))
+    }
+
+    func testEntryHasTheLineAndTheOutputMarkedOff() {
+        let date = Date(timeIntervalSince1970: 0)
+
+        let entry = BrewLog.entry("exit 1 after 2.0s: brew upgrade", output: "Error: boom", at: date)
+
+        XCTAssertTrue(entry.hasSuffix("] exit 1 after 2.0s: brew upgrade\nError: boom\n[end of output]\n"))
+    }
+
+    func testEntryWithoutOutputIsOneLine() {
+        let entry = BrewLog.entry("run: brew update", output: "", at: Date())
+
+        XCTAssertEqual(entry.components(separatedBy: "\n").count, 2)
+        XCTAssertFalse(entry.contains("[end of output]"))
+    }
+
+    func testLongOutputKeepsItsEnd() {
+        let output = String(repeating: "a", count: BrewLog.maxOutputCharacters) + "Error: the end"
+
+        let entry = BrewLog.entry("exit 1 after 1.0s: brew upgrade", output: output, at: Date())
+
+        XCTAssertTrue(entry.contains("[14 characters before this left out]"))
+        XCTAssertTrue(entry.contains("Error: the end\n[end of output]"))
+    }
+
+    func testAppendWritesTheDaysFileForThisUserAlone() throws {
+        let day = Date()
+
+        BrewLog.append("first\n", on: day, in: folder)
+        BrewLog.append("second\n", on: day, in: folder)
+
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        XCTAssertEqual(files.count, 1)
+        XCTAssertEqual(try String(contentsOf: files[0], encoding: .utf8), "first\nsecond\n")
+        let fileMode = try FileManager.default.attributesOfItem(atPath: files[0].path)[.posixPermissions] as? Int
+        let folderMode = try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int
+        XCTAssertEqual(fileMode, 0o600)
+        XCTAssertEqual(folderMode, 0o700)
+    }
+
+    func testANewDaysFileDropsFilesPastTheKeepDays() throws {
+        try BrewLog.makeFolder(folder)
+        let old = folder.appendingPathComponent("topoff-2000-01-01.log")
+        let recent = folder.appendingPathComponent("topoff-2000-01-02.log")
+        let other = folder.appendingPathComponent("notes.txt")
+        for file in [old, recent, other] {
+            FileManager.default.createFile(atPath: file.path, contents: Data())
+        }
+        let today = Date()
+        try FileManager.default.setAttributes(
+            [.modificationDate: today.addingTimeInterval(-Double(BrewLog.keepDays + 1) * 86_400)],
+            ofItemAtPath: old.path
+        )
+        try FileManager.default.setAttributes(
+            [.modificationDate: today.addingTimeInterval(-Double(BrewLog.keepDays - 1) * 86_400)],
+            ofItemAtPath: recent.path
+        )
+
+        BrewLog.append("line\n", on: today, in: folder)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recent.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
+}

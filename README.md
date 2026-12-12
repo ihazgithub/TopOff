@@ -113,6 +113,7 @@ All preferences are available under the **Options** submenu:
 - **Auto Cleanup Style** — Defaults to standard `brew cleanup`. Power users can opt into `brew cleanup --prune=all` after a confirmation step. This removes Homebrew cached downloads to reclaim more disk space, but does not uninstall apps or command line tools.
 - **Greedy Mode** — Always check and update everything, including apps that auto-update themselves (off by default — see [Greedy Mode explained](#whats-the-difference-between-update-all-and-greedy))
 - **Notifications** — Show a desktop banner when an update finishes (on by default)
+- **Keep a Run Log**: Write every Homebrew command TopOff runs, with its output, to `~/Library/Logs/TopOff`, one file a day, kept for 14 days. Handy when an update fails and you want to see what Homebrew said (off by default). **Show Run Log in Finder** opens the folder
 - **Check Interval** — How often TopOff checks for outdated packages:
 - **View Update History** — See recently updated packages with version changes
 
@@ -152,7 +153,7 @@ TopOff itself only ever connects to GitHub, to keep itself up to date:
 - **Update feed** (`raw.githubusercontent.com`): checks for a new version of TopOff about every 6 hours, using [Sparkle](https://sparkle-project.org)
 - **Update download** (`github.com`): fetches a new version only when you choose to install it
 
-That's it. No analytics, no telemetry, no tracking.
+That's it. No analytics, no telemetry, no tracking. The run log, if you turn it on, stays on your Mac, readable by your user alone.
 
 ### Why does my firewall show other connections?
 
