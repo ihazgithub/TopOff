@@ -114,6 +114,13 @@ final class MenuBarViewModel: ObservableObject {
             defaults.set(notificationsEnabled, forKey: "notificationsEnabled")
         }
     }
+    /// Whether every brew run is written to the run log (`BrewLog`). Off by
+    /// default.
+    @Published var runLogEnabled: Bool {
+        didSet {
+            defaults.set(runLogEnabled, forKey: BrewLog.enabledUserDefaultsKey)
+        }
+    }
     @Published var rememberedSkipList: Set<String> {
         didSet {
             saveRememberedSkipList()
@@ -195,6 +202,7 @@ final class MenuBarViewModel: ObservableObject {
         } else {
             self.notificationsEnabled = defaults.bool(forKey: "notificationsEnabled")
         }
+        self.runLogEnabled = BrewLog.isEnabled(in: defaults)
         self.rememberedSkipList = Self.loadRememberedSkipList(from: defaults)
         self.releaseCooldownDays = ReleaseCooldown.storedDays(in: defaults)
         self.releaseCooldownScope = ReleaseCooldown.Scope.stored(in: defaults)

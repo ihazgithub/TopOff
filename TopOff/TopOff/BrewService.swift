@@ -989,7 +989,15 @@ final class BrewService: @unchecked Sendable {
         onProcess: (@Sendable (Process) -> Void)? = nil,
         onLine: @escaping @Sendable (String) -> Void
     ) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
+        let started = Date()
+        let label = ([URL(fileURLWithPath: command).lastPathComponent] + arguments).joined(separator: " ")
+        // Names only, so the log never holds what a variable carries.
+        let withEnvironment = extraEnvironment.isEmpty
+            ? ""
+            : " (with \(extraEnvironment.keys.sorted().joined(separator: ", ")))"
+        BrewLog.write("run: \(label)\(withEnvironment)")
+
+        return try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             let pipe = Pipe()
             let outputBuffer = OutputBuffer()
@@ -1024,6 +1032,8 @@ final class BrewService: @unchecked Sendable {
                 }
 
                 let output = String(data: outputBuffer.snapshot, encoding: .utf8) ?? ""
+                let seconds = String(format: "%.1f", Date().timeIntervalSince(started))
+                BrewLog.write("exit \(process.terminationStatus) after \(seconds)s: \(label)", output: output)
 
                 if process.terminationStatus == 0 {
                     continuation.resume(returning: output)
@@ -1036,6 +1046,7 @@ final class BrewService: @unchecked Sendable {
                 try process.run()
                 onProcess?(process)
             } catch {
+                BrewLog.write("could not start \(label): \(error.localizedDescription)")
                 continuation.resume(throwing: error)
             }
         }
@@ -1312,5 +1323,106 @@ final class BrewService: @unchecked Sendable {
             || lower.contains("incorrect password")
             || lower.contains("authentication failure")
             || lower.contains("authentication failed")
+    }
+}
+
+/// The run log: every brew command TopOff runs, with its exit status, time
+/// and output, one file a day in ~/Library/Logs/TopOff, kept `keepDays`.
+/// Off unless Options > Keep a Run Log is on. It is there to find out why an
+/// update failed or what Homebrew did, after the menu has moved on.
+enum BrewLog {
+    static let enabledUserDefaultsKey = "runLogEnabled"
+
+    static let folder = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/TopOff")
+
+    /// A longer output keeps its end, where Homebrew prints its errors.
+    static let maxOutputCharacters = 200_000
+
+    static let keepDays = 14
+
+    private static let queue = DispatchQueue(label: "com.topoff.runlog")
+
+    /// Unit tests run inside the app; their fake brew runs stay out of a
+    /// real log even when the setting is on.
+    private static let runningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: enabledUserDefaultsKey)
+    }
+
+    static func write(_ line: String, output: String? = nil) {
+        guard !runningTests, isEnabled() else { return }
+        let now = Date()
+        queue.async {
+            append(entry(line, output: output, at: now), on: now, in: folder)
+        }
+    }
+
+    static func entry(_ line: String, output: String?, at date: Date) -> String {
+        var text = "[\(stamp(date, "yyyy-MM-dd HH:mm:ss"))] \(line)\n"
+        if let output, !output.isEmpty {
+            var kept = output
+            if output.count > maxOutputCharacters {
+                let dropped = output.count - maxOutputCharacters
+                kept = "[\(dropped) characters before this left out]\n" + String(output.suffix(maxOutputCharacters))
+            }
+            text += kept.hasSuffix("\n") ? kept : kept + "\n"
+            text += "[end of output]\n"
+        }
+        return text
+    }
+
+    /// Appends to the day's file, readable by this user alone, and drops
+    /// files older than `keepDays` when a new day's file starts.
+    static func append(_ text: String, on day: Date, in folder: URL) {
+        let fileManager = FileManager.default
+        do {
+            try makeFolder(folder)
+            let file = folder.appendingPathComponent("topoff-\(stamp(day, "yyyy-MM-dd")).log")
+            if !fileManager.fileExists(atPath: file.path) {
+                fileManager.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
+                prune(folder, before: day.addingTimeInterval(-Double(keepDays) * 86_400))
+            }
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(text.utf8))
+        } catch {
+            // A log that cannot be written must never stop an update.
+        }
+    }
+
+    /// Brew's output can name what is installed, so the folder is this
+    /// user's alone.
+    static func makeFolder(_ folder: URL) throws {
+        try FileManager.default.createDirectory(
+            at: folder,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+    }
+
+    private static func prune(_ folder: URL, before cutoff: Date) {
+        let fileManager = FileManager.default
+        guard let files = try? fileManager.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        ) else {
+            return
+        }
+        for file in files where file.lastPathComponent.hasPrefix("topoff-") && file.pathExtension == "log" {
+            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let modified, modified < cutoff {
+                try? fileManager.removeItem(at: file)
+            }
+        }
+    }
+
+    private static func stamp(_ date: Date, _ format: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = format
+        return formatter.string(from: date)
     }
 }
