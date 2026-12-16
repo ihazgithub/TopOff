@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ihazgithub/TopOff/releases/latest/download/TopOff-v2.2.3.dmg">Download TopOff for macOS</a>
+  <a href="https://github.com/ihazgithub/TopOff/releases/latest/download/TopOff-v2.3.dmg">Download TopOff for macOS</a>
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <em>Version 2.2.3: updates keep going when Homebrew's refresh step fails. <a href="CHANGELOG.md">See what's new →</a></em>
+  <em>Version 2.3: an optional release cooldown and an optional run log. <a href="CHANGELOG.md">See what's new →</a></em>
 </p>
 
 If you use Homebrew, you have probably forgotten to run `brew update && brew upgrade` for weeks at a time. TopOff checks quietly in the background, shows outdated packages from the menu bar, and lets you update with one click.
@@ -35,6 +35,7 @@ If you use Homebrew, you have probably forgotten to run `brew update && brew upg
 - **Package details at a glance** — See outdated packages right in the menu, and open the full list with version changes in its own window
 - **Selective updates** — Update or skip individual packages
 - **Release cooldown**: Optionally wait 3 to 14 days before new versions are offered, so bad releases get caught before they reach you
+- **Run log**: Optionally keep a log of every Homebrew command TopOff runs, so you can see exactly what happened when an update fails
 - **Greedy mode** — Optionally include apps that handle their own updates (Chrome, Slack, etc.) in both scheduled checks and upgrades
 - **Auto cleanup** — Automatically runs standard `brew cleanup` after upgrades, with an optional deep-prune style for power users
 - **Deep cache prune** — Manually run `brew cleanup --prune=all`, or opt Auto Cleanup into it from the Cleanup submenu
@@ -73,7 +74,7 @@ When an update run finishes, TopOff can post a desktop notification so you don't
 
 ### Download (Recommended)
 
-1. Download the [latest DMG](https://github.com/ihazgithub/TopOff/releases/latest/download/TopOff-v2.2.3.dmg)
+1. Download the [latest DMG](https://github.com/ihazgithub/TopOff/releases/latest/download/TopOff-v2.3.dmg)
 2. Open the DMG and drag TopOff to your Applications folder
 3. Launch TopOff. It's signed and notarized by Apple, so it opens immediately on first launch — no trip through Privacy & Security needed.
 
