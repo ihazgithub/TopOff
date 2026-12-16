@@ -3,6 +3,15 @@
     <channel>
         <title>TopOff</title>
         <item>
+            <title>2.3</title>
+            <pubDate>Wed, 16 Dec 2026 09:42:16 -0700</pubDate>
+            <link>https://github.com/ihazgithub/TopOff</link>
+            <sparkle:version>16</sparkle:version>
+            <sparkle:shortVersionString>2.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/ihazgithub/TopOff/releases/download/v2.3/TopOff-v2.3.dmg" length="8303546" type="application/octet-stream" sparkle:edSignature="xSn2U7qmL7+khnKj2glgbrbY1JhxuYTVLE1e/tvhHd99IwcIMGcNOkS0MzcpQNqOZGTlDpVTmAxWJaqlzVZ3Cg=="/>
+        </item>
+        <item>
             <title>2.2.3</title>
             <pubDate>Tue, 24 Nov 2026 18:58:23 -0700</pubDate>
             <link>https://github.com/ihazgithub/TopOff</link>
@@ -19,15 +28,6 @@
             <sparkle:shortVersionString>2.2.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/ihazgithub/TopOff/releases/download/v2.2.2/TopOff-v2.2.2.dmg" length="8187307" type="application/octet-stream" sparkle:edSignature="t3Op7Czyj8Ar2UiOUwDXu7rbTkXfvyhaagqXMufZaBjlxUivoIWHDl1Wan1N3+Gk89hS0foHvBvvc+b2tpdwDQ=="/>
-        </item>
-        <item>
-            <title>2.2.1</title>
-            <pubDate>Mon, 09 Nov 2026 21:05:08 -0700</pubDate>
-            <link>https://github.com/ihazgithub/TopOff</link>
-            <sparkle:version>13</sparkle:version>
-            <sparkle:shortVersionString>2.2.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/ihazgithub/TopOff/releases/download/v2.2.1/TopOff-v2.2.1.dmg" length="8183033" type="application/octet-stream" sparkle:edSignature="O4F5oucwAfMNMQwOeb0NuGP69H7ZEk929/mEZMyo4py6bbpPC0L1rUEii+vNInf+mkhhKV9xtjmLFKX3iSDaAQ=="/>
         </item>
     </channel>
 </rss>
