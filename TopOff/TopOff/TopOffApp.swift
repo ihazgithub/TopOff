@@ -196,16 +196,6 @@ struct TopOffApp: App {
                 Toggle("Notifications", isOn: $viewModel.notificationsEnabled)
                     .help("Shows a notification banner when an update finishes.")
 
-                Toggle("Keep a Run Log", isOn: $viewModel.runLogEnabled)
-                    .help("Writes every Homebrew command TopOff runs, with its output, to ~/Library/Logs/TopOff: one file a day, kept for \(BrewLog.keepDays) days. Useful when an update fails.")
-
-                if viewModel.runLogEnabled {
-                    Button("Show Run Log in Finder") {
-                        try? BrewLog.makeFolder(BrewLog.folder)
-                        NSWorkspace.shared.open(BrewLog.folder)
-                    }
-                }
-
                 Divider()
 
                 Toggle("Remember Skipped Packages", isOn: $viewModel.rememberSkippedPackages)
@@ -248,6 +238,18 @@ struct TopOffApp: App {
                 Button("View Update History") {
                     openWindow(id: "history")
                     NSApp.activate(ignoringOtherApps: true)
+                }
+
+                // Advanced, so it sits at the end with the history rather
+                // than among everyday settings.
+                Toggle("Keep a Run Log", isOn: $viewModel.runLogEnabled)
+                    .help("Writes every Homebrew command TopOff runs, with its output, to ~/Library/Logs/TopOff: one file a day, kept for \(BrewLog.keepDays) days. Useful when an update fails.")
+
+                if viewModel.runLogEnabled {
+                    Button("Show Run Log in Finder") {
+                        try? BrewLog.makeFolder(BrewLog.folder)
+                        NSWorkspace.shared.open(BrewLog.folder)
+                    }
                 }
             }
 

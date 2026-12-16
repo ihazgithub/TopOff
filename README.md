@@ -117,9 +117,9 @@ All preferences are available under the **Options** submenu:
 - **Release Cooldown**: Wait a few days before offering a new version (off by default). Choose 3, 7, 10 or 14 days. Waiting packages show how long they have left, and **Update Now** in a package's submenu skips the wait
 - **Applies To**: Appears once the cooldown is on. **Casks Only** (default) holds back apps downloaded from their makers; **All Packages** holds back command-line tools too
 - **Notifications** — Show a desktop banner when an update finishes (on by default)
-- **Keep a Run Log**: Write every Homebrew command TopOff runs, with its output, to `~/Library/Logs/TopOff`, one file a day, kept for 14 days. Handy when an update fails and you want to see what Homebrew said (off by default). **Show Run Log in Finder** opens the folder
 - **Check Interval** — How often TopOff checks for outdated packages:
 - **View Update History** — See recently updated packages with version changes
+- **Keep a Run Log**: Write every Homebrew command TopOff runs, with its output, to `~/Library/Logs/TopOff`, one file a day, kept for 14 days. Handy when an update fails and you want to see what Homebrew said (off by default). **Show Run Log in Finder** opens the folder
 
 | Setting | Behavior |
 |---------|----------|
